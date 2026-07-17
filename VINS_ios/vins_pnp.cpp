@@ -84,16 +84,16 @@ void vinsPnP::setInit(VINS_RESULT vins_result)
 
 void vinsPnP::updateFeatures(vector<IMG_MSG_LOCAL> &feature_msg)
 {
-    for(int i = 0; i < frame_count; i++)
+    for(int i = 0; i <= frame_count; i++)
     {
         int j = 0;
         for (auto &it : feature_msg)
         {
-            while(features[i][j].id < it.id)
+            while(j < ((int)features[i].size()-1) && features[i][j].id < it.id)
             {
                 j++;
             }
-            if(features[i][j].id == it.id)
+            if(i < sizeof(features)/sizeof(features[0]) && j < features[i].size() && features[i][j].id == it.id)
             {
                 features[i][j].position = it.position;
                 features[i][j].track_num = it.track_num;

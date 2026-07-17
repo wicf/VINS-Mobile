@@ -10,6 +10,8 @@
 #import "utility.hpp"
 #import "CameraUtils.h"
 
+using namespace cv;
+
 @interface ViewController ()
 @property (weak, nonatomic) IBOutlet UILabel *X_label;
 @property (weak, nonatomic) IBOutlet UILabel *Y_label;
@@ -219,8 +221,8 @@ bool imageCacheEnabled = cameraMode && !USE_PNP;
     AVCaptureDevicePositionBack;
     
     self.videoCamera.defaultAVCaptureVideoOrientation = AVCaptureVideoOrientationPortrait;
-    self.videoCamera.defaultAVCaptureSessionPreset =
-    AVCaptureSessionPreset640x480;
+    self.videoCamera.defaultAVCaptureSessionPreset = AVCaptureSessionPreset640x480;
+    // could try AVCaptureSessionPreset1280x720
 #ifdef DATA_EXPORT
     self.videoCamera.defaultFPS = 1;
 #else
@@ -360,6 +362,95 @@ Matrix3f lateast_R;
 cv::Mat pnp_image;
 Vector3d pnp_P;
 Matrix3d pnp_R;
+int counter = 0;
+
+void UIImageToMatMJC(const UIImage* image,
+                             cv::Mat& m, bool alphaExist = false);
+
+UIImage* MatToUIImageMJC(const cv::Mat& image) {
+
+    NSData *data = [NSData dataWithBytes:image.data
+                                  length:image.step.p[0] * image.rows];
+
+    CGColorSpaceRef colorSpace;
+
+    if (image.elemSize() == 1) {
+        colorSpace = CGColorSpaceCreateDeviceGray();
+    } else {
+        colorSpace = CGColorSpaceCreateDeviceRGB();
+    }
+
+    CGDataProviderRef provider =
+            CGDataProviderCreateWithCFData((__bridge CFDataRef)data);
+
+    // Preserve alpha transparency, if exists
+    bool alpha = image.channels() == 4;
+    CGBitmapInfo bitmapInfo = (alpha ? kCGImageAlphaLast : kCGImageAlphaNone) | kCGBitmapByteOrderDefault;
+
+    // Creating CGImage from cv::Mat
+    CGImageRef imageRef = CGImageCreate(image.cols,
+                                        image.rows,
+                                        8 * image.elemSize1(),
+                                        8 * image.elemSize(),
+                                        image.step.p[0],
+                                        colorSpace,
+                                        bitmapInfo,
+                                        provider,
+                                        NULL,
+                                        false,
+                                        kCGRenderingIntentDefault
+                                        );
+
+
+    // Getting UIImage from CGImage
+    UIImage *finalImage = [UIImage imageWithCGImage:imageRef];
+    CGImageRelease(imageRef);
+    CGDataProviderRelease(provider);
+    CGColorSpaceRelease(colorSpace);
+
+    return finalImage;
+}
+
+void UIImageToMatMJC(const UIImage* image,
+                         cv::Mat& m, bool alphaExist) {
+    CGColorSpaceRef colorSpace = CGImageGetColorSpace(image.CGImage);
+    CGFloat cols = CGImageGetWidth(image.CGImage), rows = CGImageGetHeight(image.CGImage);
+    CGContextRef contextRef;
+    CGBitmapInfo bitmapInfo = kCGImageAlphaPremultipliedLast;
+    if (CGColorSpaceGetModel(colorSpace) == kCGColorSpaceModelMonochrome)
+    {
+        m.create(rows, cols, CV_8UC1); // 8 bits per component, 1 channel
+        bitmapInfo = kCGImageAlphaNone;
+        if (!alphaExist)
+            bitmapInfo = kCGImageAlphaNone;
+        else
+            m = cv::Scalar(0);
+        contextRef = CGBitmapContextCreate(m.data, m.cols, m.rows, 8,
+                                           m.step[0], colorSpace,
+                                           bitmapInfo);
+    }
+    else
+    {
+        m.create(rows, cols, CV_8UC4); // 8 bits per component, 4 channels
+        if (!alphaExist)
+            bitmapInfo = kCGImageAlphaNoneSkipLast |
+                                kCGBitmapByteOrderDefault;
+        else
+            m = cv::Scalar(0);
+        contextRef = CGBitmapContextCreate(m.data, m.cols, m.rows, 8,
+                                           m.step[0], colorSpace,
+                                           bitmapInfo);
+    }
+    CGContextDrawImage(contextRef, CGRectMake(0, 0, cols, rows),
+                       image.CGImage);
+    CGContextRelease(contextRef);
+}
+
+#define PRINTMATINFO(a) printMatInfo("PRINTMATINFO "#a, a)
+
+inline void printMatInfo(std::string name, cv::Mat& mat){
+    cout << name << ": " << (uint64_t)mat.data << " - " << mat.size() << ", width: " << mat.rows << ", height: " << mat.cols << ", " << mat.type() << ", " << mat.channels() << ", " << mat.depth() << endl;
+}
 
 - (void)processImage:(cv::Mat&)image
 {
@@ -380,9 +471,12 @@ Matrix3d pnp_R;
         double* time_now_decode = (double*)Group;
         double time_stamp = *time_now_decode;
         
+        cout << "\n" << counter << ": " << time_stamp << ", " << image.rows << "x" << image.cols << endl;
+        counter++;
+        
         if(lateast_imu_time <= 0)
         {
-            cv::cvtColor(image, image, CV_BGRA2RGB);
+            //cv::cvtColor(image, image, CV_BGRA2RGB);
             cv::flip(image,image,-1);
             return;
         }
@@ -404,8 +498,8 @@ Matrix3d pnp_R;
 #ifdef DATA_EXPORT
             [self tapSaveImageToIphone:imgData.image];
 #endif
-            UIImageToMat(imgData.image,image);
-            UIImageToMat(imgData.image,input_frame);
+            UIImageToMatMJC(imgData.image,image);
+            UIImageToMatMJC(imgData.image,input_frame);
             img_msg->header = imgData.header;
             //TE(readImg);
 #ifdef DATA_EXPORT
@@ -420,7 +514,7 @@ Matrix3d pnp_R;
         if(start_record)
         {
             imgData.header = img_msg->header;
-            imgData.image = MatToUIImage(image);
+            imgData.image = MatToUIImageMJC(image);
             imgDataBuf.push(imgData);
             return;
         }
@@ -476,7 +570,7 @@ Matrix3d pnp_R;
             if(imageCacheEnabled)
             {
                 image_data_cache.header = img_msg->header;
-                image_data_cache.image = MatToUIImage(image);
+                image_data_cache.image = MatToUIImageMJC(image);
                 image_pool.push(image_data_cache);
             }
             
@@ -515,7 +609,7 @@ Matrix3d pnp_R;
                     lateast_image = image_pool.front().image;
                     lateast_P = vins_pool.front().P;
                     lateast_R = vins_pool.front().R;
-                    UIImageToMat(lateast_image, image);
+                    UIImageToMatMJC(lateast_image, image);
                 }
             }
             else if(!image_pool.empty())
@@ -538,13 +632,13 @@ Matrix3d pnp_R;
                 vins.drawresult.startInit = true;
                 vins.drawresult.drawAR(vins.imageAI, vins.correct_point_cloud, lateast_P, lateast_R);
                 
-                cv::cvtColor(image, tmp, CV_RGBA2BGR);
+                cv::cvtColor(image, tmp, CV_BGRA2RGB);
                 cv::Mat mask;
                 cv::Mat imageAI = vins.imageAI;
                 if(!imageAI.empty())
                     cv::cvtColor(imageAI, mask, CV_RGB2GRAY);
                 imageAI.copyTo(tmp,mask);
-                cv::cvtColor(tmp, image, CV_BGRA2BGR);
+                cv::cvtColor(tmp, image, CV_RGB2BGRA);
             }
             if(DEBUG_MODE)
             {
@@ -553,9 +647,10 @@ Matrix3d pnp_R;
             else
             {
                 cv::flip(image,tmp2,-1);
-                image = tmp2;
-                if(vins.solver_flag != VINS::NON_LINEAR || !start_show)
-                    cv::cvtColor(image, image, CV_RGBA2BGR);
+                tmp2.copyTo(image);
+                if(vins.solver_flag != VINS::NON_LINEAR || !start_show){
+//                    cv::cvtColor(image, image, CV_RGBA2BGR);
+                }
             }
         }
         else //show VINS
@@ -579,17 +674,18 @@ Matrix3d pnp_R;
             cv::cvtColor(down_origin_image, mask, CV_RGB2GRAY);
             down_origin_image.copyTo(imageROI, mask);
             
-            
-            cv::cvtColor(tmp2, image, CV_BGRA2BGR);
-            cv::flip(image,tmp2,1);
-            if (isNeedRotation)
-                image = tmp2.t();
+            cv::cvtColor(tmp2, tmp2, CV_RGB2BGRA);
+            cv::flip(tmp2,tmp2,1);
+            if (isNeedRotation){
+                cv::transpose(tmp2, image);
+            } else {
+                tmp2.copyTo(image);
+            }
         }
         
         TE(visualize);
     } else {
         // Not capturing, means not started yet
-        cv::cvtColor(image, image, CV_BGRA2RGB);
         cv::flip(image,image,-1);
         //BOOL isNeedRotation = image.size() != frameSize;
         //if (isNeedRotation)
@@ -1217,10 +1313,6 @@ vector<IMU_MSG> gyro_buf;  // for Interpolation
         stringView = [NSString stringWithFormat:@"Initializing: %d%%", vins.initProgress];
         [_feature_label2 setText:stringView];
         
-        [_feature_label2 setHidden:NO];
-        [_feature_label3 setHidden:NO];
-        [indicator setHidden:NO];
-        [featureImageView setHidden:NO];
     }
     else
     {
@@ -1793,9 +1885,15 @@ DeviceType deviceName()
         printf("Device iPad pro 12.9\n");
         device_type = iPadPro129;
     }
+    else if(([device compare:@"iPad16,1"] == NSOrderedSame)||
+            ([device compare:@"iPad16,2"] == NSOrderedSame))
+    {
+        printf("Device iPad Mini 7th gen\n");
+        device_type = iPadMini7;
+    }
     else
     {
-        printf("Device undefine\n");
+        printf("Device undefine: s\n", systemInfo.machine);
         device_type = unDefine;
     }
     return device_type;

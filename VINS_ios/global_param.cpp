@@ -122,10 +122,37 @@ bool setGlobalParam(DeviceType device)
             TIC_Z = 0.1;
             return true;
             break;
+        case iPadMini7:
+            printf("Device ipadmini7 param\n");
+            FOCUS_LENGTH_X = 556.4297;
+            FOCUS_LENGTH_Y = 556.4297;
+            PX = 239.5;
+            PY = 319.5;
+            
+            SOLVER_TIME = 0.06;
+            FREQ = 3;
+            
+            //extrinsic param
+            // previous estimates
+            // TIC=(0.069707, 0.138924, -0.186578)
+            // TIC=(0.540468, 0.626427, -1.507500)
+            // TIC=(0.327627, 0.619361, -1.370088)
+            // TIC=(0.063635, 0.232340, -0.463219)
+            // TIC=(0.021857, 0.138471, 0.008501) 
+            // TIC=(0.137622, 0.331454, -0.582089)
+            // TIC=(0.180273, 0.348541, -0.467740)
+            // TIC=(0.157694, 0.281995, -0.321626)
+            TIC_X = 0.157694;
+            TIC_Y = 0.281995;
+            TIC_Z = -0.321626;
+            return true;
+            break;
         case unDefine:
+            printf("Device unDefine param\n");
             return false;
             break;
         default:
+            printf("Device %d param\n", device);
             return false;
             break;
     }
